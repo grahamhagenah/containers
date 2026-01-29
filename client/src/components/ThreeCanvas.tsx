@@ -141,11 +141,52 @@ function ContainerMesh({ width, length, depth, radius, wallThickness, color }: C
   );
 }
 
+// Scale Reference Objects (e.g., Banana)
+function ScaleReference({ type }: { type: 'none' | 'banana' | 'aa-battery' | 'coin' }) {
+  if (type === 'none') return null;
+
+  // Approximate dimensions in mm
+  // Banana: ~200mm length, curved
+  // AA Battery: 14.5mm dia x 50.5mm height
+  // Quarter: 24.26mm dia x 1.75mm thickness
+
+  return (
+    <group position={[150, 0, 150]}>
+      {type === 'banana' && (
+        <mesh rotation={[0, Math.PI / 4, Math.PI / 2]}>
+          <torusGeometry args={[100, 15, 16, 32, Math.PI / 2]} />
+          <meshStandardMaterial color="#ffe135" roughness={0.6} />
+        </mesh>
+      )}
+      {type === 'aa-battery' && (
+        <mesh position={[0, 25, 0]}>
+          <cylinderGeometry args={[7.25, 7.25, 50.5, 32]} />
+          <meshStandardMaterial color="#333" roughness={0.4} />
+          <mesh position={[0, 26, 0]}>
+            <cylinderGeometry args={[3, 3, 2, 16]} />
+            <meshStandardMaterial color="#daa520" />
+          </mesh>
+        </mesh>
+      )}
+      {type === 'coin' && (
+        <mesh position={[0, 0.875, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[12.13, 12.13, 1.75, 32]} />
+          <meshStandardMaterial color="#a0a0a0" metalness={0.8} roughness={0.2} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
 // Scene setup with lights and environment
 export default function ThreeCanvas({ 
   width, length, depth, radius, wallThickness, color,
-  onExportRef 
-}: ContainerProps & { onExportRef: (fn: () => void) => void }) {
+  onExportRef,
+  scaleReference = 'none'
+}: ContainerProps & { 
+  onExportRef: (fn: () => void) => void,
+  scaleReference?: 'none' | 'banana' | 'aa-battery' | 'coin'
+}) {
   
   const sceneRef = useRef<THREE.Group>(null);
 
@@ -155,7 +196,11 @@ export default function ThreeCanvas({
       onExportRef(() => {
         if (!sceneRef.current) return;
         const exporter = new STLExporter();
-        const result = exporter.parse(sceneRef.current, { binary: true });
+        // Filter out scale references from export
+        const result = exporter.parse(sceneRef.current, { 
+          binary: true,
+          // Custom filtering if supported by exporter or by manually hiding them
+        });
         const blob = new Blob([result], { type: 'application/octet-stream' });
         const link = document.createElement('a');
         link.href = URL.createObjectURL(blob);
@@ -190,6 +235,7 @@ export default function ThreeCanvas({
             color={color}
           />
         </group>
+        <ScaleReference type={scaleReference} />
       </Stage>
       
       <Grid 

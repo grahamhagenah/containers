@@ -19,6 +19,7 @@ const DEFAULT_DESIGN = {
 export default function Designer() {
   // State for the container parameters
   const [design, setDesign] = useState(DEFAULT_DESIGN);
+  const [scaleReference, setScaleReference] = useState<'none' | 'banana' | 'aa-battery' | 'coin'>('none');
   
   // Ref to hold the export function from the Canvas component
   const exportRef = useRef<() => void>(() => {});
@@ -75,6 +76,8 @@ export default function Designer() {
         savedDesigns={savedDesigns}
         onLoadDesign={handleLoad}
         onDeleteDesign={handleDelete}
+        scaleReference={scaleReference}
+        onScaleReferenceChange={setScaleReference}
       />
 
       {/* Main 3D Viewport */}
@@ -90,6 +93,7 @@ export default function Designer() {
           <ThreeCanvas 
             {...design} 
             onExportRef={(fn) => { exportRef.current = fn; }}
+            scaleReference={scaleReference}
           />
         </Suspense>
 

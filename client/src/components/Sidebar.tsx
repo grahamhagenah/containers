@@ -23,11 +23,14 @@ interface SidebarProps {
   savedDesigns?: any[];
   onLoadDesign: (design: any) => void;
   onDeleteDesign: (id: number) => void;
+  scaleReference: 'none' | 'banana' | 'aa-battery' | 'coin';
+  onScaleReferenceChange: (value: 'none' | 'banana' | 'aa-battery' | 'coin') => void;
 }
 
 export function Sidebar({ 
   values, onChange, onDownload, onSave, isSaving, 
-  savedDesigns, onLoadDesign, onDeleteDesign 
+  savedDesigns, onLoadDesign, onDeleteDesign,
+  scaleReference, onScaleReferenceChange
 }: SidebarProps) {
   
   const InputGroup = ({ label, prop, min, max, unit = "mm" }: any) => (
@@ -112,7 +115,32 @@ export function Sidebar({
 
           <Separator />
 
-          {/* Saved Designs List */}
+          {/* Scale Reference Section */}
+          <section>
+            <h3 className="text-sm font-bold uppercase tracking-wider text-primary mb-4 flex items-center gap-2">
+              <Box className="w-4 h-4" /> Scale Reference
+            </h3>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { id: 'none', label: 'None' },
+                { id: 'banana', label: 'Banana' },
+                { id: 'aa-battery', label: 'AA Battery' },
+                { id: 'coin', label: 'Quarter' }
+              ].map((ref) => (
+                <Button
+                  key={ref.id}
+                  variant={scaleReference === ref.id ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => onScaleReferenceChange(ref.id as any)}
+                  className="text-xs"
+                >
+                  {ref.label}
+                </Button>
+              ))}
+            </div>
+          </section>
+
+          <Separator />
           {savedDesigns && savedDesigns.length > 0 && (
             <section>
                <h3 className="text-sm font-bold uppercase tracking-wider text-primary mb-4 flex items-center gap-2">
