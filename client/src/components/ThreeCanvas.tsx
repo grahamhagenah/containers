@@ -1,6 +1,6 @@
-import { useRef, useMemo, useEffect } from "react";
+import { useRef, useMemo, useEffect, useState, useLayoutEffect } from "react";
 import * as THREE from "three";
-import { Canvas, useThree } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls, Stage, Grid, Environment } from "@react-three/drei";
 import { STLExporter } from "three-stdlib";
 
@@ -39,7 +39,7 @@ function ContainerMesh({ width, length, depth, radius, wallThickness, color }: C
     const iw = w - wallThickness;
     const il = l - wallThickness;
     // Inner radius needs to be smaller by thickness, but at least slightly rounded or 0
-    const ir = Math.max(0.1, r - wallThickness); 
+    const ir = Math.max(0, r - wallThickness); 
 
     if (iw > 0 && il > 0) {
       holePath.moveTo(-iw + ir, -il);
@@ -106,10 +106,7 @@ function ContainerMesh({ width, length, depth, radius, wallThickness, color }: C
     // Walls Shape (Hollow) - same as `shape` defined above with hole
     const wallGeom = new THREE.ExtrudeGeometry(shape, {
       depth: depth - wallThickness, // Remaining height
-      bevelEnabled: true,
-      bevelSegments: 2,
-      bevelSize: 0.2, 
-      bevelThickness: 0.2,
+      bevelEnabled: false,
       curveSegments: 32
     });
     
@@ -142,64 +139,414 @@ function ContainerMesh({ width, length, depth, radius, wallThickness, color }: C
 }
 
 // Scale Reference Objects (e.g., Banana)
-function ScaleReference({ type }: { type: 'none' | 'banana' | 'aa-battery' | 'coin' }) {
-  if (type === 'none') return null;
+function createCanvasTexture(draw: (ctx: CanvasRenderingContext2D) => void) {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  draw(ctx);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.needsUpdate = true;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  return texture;
+}
 
-  // Approximate dimensions in mm
-  // Banana: ~200mm length, curved
-  // AA Battery: 14.5mm dia x 50.5mm height
-  // Quarter: 24.26mm dia x 1.75mm thickness
+function ScaleReference({
+  type,
+  position,
+  onPositionChange,
+  onDragChange,
+}: {
+  type:
+    | 'none'
+    | 'banana'
+    | 'aa-battery'
+    | 'coin'
+    | 'credit-card'
+    | 'soda-can'
+    | 'baseball';
+  position: [number, number, number];
+  onPositionChange: (pos: [number, number, number]) => void;
+  onDragChange: (dragging: boolean) => void;
+}) {
+  if (type === 'none') return null;
+  const groupRef = useRef<THREE.Group>(null);
+  const plane = useMemo(() => new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), []);
+  const dragOffset = useRef<THREE.Vector3 | null>(null);
+  const mmToIn = 1 / 25.4;
+
+  const setFromRay = (ray: THREE.Ray) => {
+    if (!groupRef.current) return;
+    const hit = new THREE.Vector3();
+    if (!ray.intersectPlane(plane, hit)) return;
+    const next = hit.add(dragOffset.current ?? new THREE.Vector3());
+    groupRef.current.position.set(next.x, position[1], next.z);
+    onPositionChange([next.x, position[1], next.z]);
+  };
+
+  const handlePointerDown = (e: any) => {
+    e.stopPropagation();
+    if (groupRef.current) {
+      const hit = new THREE.Vector3();
+      if (e.ray.intersectPlane(plane, hit)) {
+        dragOffset.current = groupRef.current.position.clone().sub(hit);
+      } else {
+        dragOffset.current = new THREE.Vector3();
+      }
+    }
+    onDragChange(true);
+  };
+
+  const handlePointerMove = (e: any) => {
+    if (!dragOffset.current) return;
+    setFromRay(e.ray);
+  };
+
+  const handlePointerUp = (e: any) => {
+    dragOffset.current = null;
+    onDragChange(false);
+  };
+
+  // Dimensions modeled in mm and scaled to inches for display.
+  // Banana: ~7.9in length, curved (approx)
+  // AA Battery: 0.57in dia x 1.99in height
+  // Quarter: 0.96in dia x 0.07in thickness
+  // Credit card (ISO/IEC 7810 ID-1): 3.37 x 2.13 x 0.03 in
+  // Soda can (12oz): 2.61in dia x 4.80in height
+  // Baseball: 2.87in diameter
+
+  const bananaTexture = useMemo(
+    () =>
+      createCanvasTexture((ctx) => {
+        ctx.fillStyle = "#facc15";
+        ctx.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 120; i += 1) {
+          ctx.fillStyle = i % 2 === 0 ? "#f59e0b" : "#fde047";
+          ctx.fillRect(i * 2, 0, 2, 256);
+        }
+        ctx.fillStyle = "rgba(120, 70, 30, 0.2)";
+        for (let i = 0; i < 120; i += 1) {
+          ctx.beginPath();
+          ctx.arc(
+            (Math.random() * 256) | 0,
+            (Math.random() * 256) | 0,
+            2,
+            0,
+            Math.PI * 2,
+          );
+          ctx.fill();
+        }
+      }),
+    [],
+  );
+
+  const batteryTexture = useMemo(
+    () =>
+      createCanvasTexture((ctx) => {
+        ctx.fillStyle = "#ef4444";
+        ctx.fillRect(0, 0, 256, 256);
+        ctx.fillStyle = "#111827";
+        ctx.fillRect(0, 0, 256, 40);
+        ctx.fillRect(0, 216, 256, 40);
+        ctx.fillStyle = "#f8fafc";
+        ctx.fillRect(40, 80, 176, 96);
+        ctx.fillStyle = "#0f172a";
+        ctx.font = "bold 28px sans-serif";
+        ctx.fillText("AA", 110, 135);
+      }),
+    [],
+  );
+
+  const cardTexture = useMemo(
+    () =>
+      createCanvasTexture((ctx) => {
+        ctx.fillStyle = "#1d4ed8";
+        ctx.fillRect(0, 0, 256, 256);
+        ctx.fillStyle = "rgba(255,255,255,0.15)";
+        ctx.fillRect(0, 0, 256, 40);
+        ctx.fillStyle = "#0f172a";
+        ctx.fillRect(0, 180, 256, 40);
+        ctx.fillStyle = "#fbbf24";
+        ctx.fillRect(170, 90, 60, 40);
+        ctx.strokeStyle = "rgba(255,255,255,0.3)";
+        ctx.lineWidth = 4;
+        ctx.strokeRect(12, 12, 232, 232);
+      }),
+    [],
+  );
+
+  const canTexture = useMemo(
+    () =>
+      createCanvasTexture((ctx) => {
+        ctx.fillStyle = "#e11d48";
+        ctx.fillRect(0, 0, 256, 256);
+        ctx.fillStyle = "#be123c";
+        for (let y = 0; y < 256; y += 32) {
+          ctx.fillRect(0, y, 256, 16);
+        }
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 28px sans-serif";
+        ctx.fillText("COLA", 80, 130);
+      }),
+    [],
+  );
+
+  const ballTexture = useMemo(
+    () =>
+      createCanvasTexture((ctx) => {
+        ctx.fillStyle = "#f8fafc";
+        ctx.fillRect(0, 0, 256, 256);
+        ctx.strokeStyle = "#ef4444";
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(128, 128, 90, -0.7, 0.7);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(128, 128, 90, Math.PI - 0.7, Math.PI + 0.7);
+        ctx.stroke();
+      }),
+    [],
+  );
 
   return (
-    <group position={[150, 0, 150]}>
+    <group
+      ref={groupRef}
+      position={position}
+      scale={mmToIn}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerLeave={handlePointerUp}
+    >
       {type === 'banana' && (
-        <mesh rotation={[0, Math.PI / 4, Math.PI / 2]}>
-          <torusGeometry args={[100, 15, 16, 32, Math.PI / 2]} />
-          <meshStandardMaterial color="#ffe135" roughness={0.6} />
-        </mesh>
+        <group rotation={[0, Math.PI / 6, Math.PI / 2]} position={[0, 18, 0]}>
+          <mesh>
+            <cylinderGeometry args={[16, 18, 180, 24]} />
+            <meshStandardMaterial color="#facc15" roughness={0.55} map={bananaTexture ?? undefined} />
+          </mesh>
+          <mesh position={[0, 90, 0]}>
+            <sphereGeometry args={[18, 24, 16]} />
+            <meshStandardMaterial color="#ffe135" roughness={0.55} />
+          </mesh>
+          <mesh position={[0, -90, 0]}>
+            <sphereGeometry args={[14, 24, 16]} />
+            <meshStandardMaterial color="#fbbf24" roughness={0.55} />
+          </mesh>
+          <mesh position={[0, 102, 0]}>
+            <coneGeometry args={[5, 14, 12]} />
+            <meshStandardMaterial color="#8b5e34" roughness={0.8} />
+          </mesh>
+          <mesh position={[0, -102, 0]} rotation={[0, 0, Math.PI]}>
+            <coneGeometry args={[4, 10, 12]} />
+            <meshStandardMaterial color="#a16207" roughness={0.9} />
+          </mesh>
+        </group>
       )}
       {type === 'aa-battery' && (
-        <mesh position={[0, 25, 0]}>
-          <cylinderGeometry args={[7.25, 7.25, 50.5, 32]} />
-          <meshStandardMaterial color="#333" roughness={0.4} />
-          <mesh position={[0, 26, 0]}>
-            <cylinderGeometry args={[3, 3, 2, 16]} />
-            <meshStandardMaterial color="#daa520" />
+        <group position={[0, 25.25, 0]}>
+          <mesh>
+            <cylinderGeometry args={[7.25, 7.25, 50.5, 48]} />
+            <meshStandardMaterial color="#1f2937" roughness={0.35} metalness={0.2} map={batteryTexture ?? undefined} />
           </mesh>
-        </mesh>
+          <mesh position={[0, 22, 0]}>
+            <cylinderGeometry args={[7.3, 7.3, 3, 48]} />
+            <meshStandardMaterial color="#111827" roughness={0.3} />
+          </mesh>
+          <mesh position={[0, -22, 0]}>
+            <cylinderGeometry args={[7.3, 7.3, 3, 48]} />
+            <meshStandardMaterial color="#111827" roughness={0.3} />
+          </mesh>
+          <mesh position={[0, 26.5, 0]}>
+            <cylinderGeometry args={[3, 3, 2, 24]} />
+            <meshStandardMaterial color="#d4af37" metalness={0.8} roughness={0.2} />
+          </mesh>
+          <mesh position={[0, 10, 0]}>
+            <cylinderGeometry args={[7.28, 7.28, 12, 48]} />
+            <meshStandardMaterial color="#ef4444" roughness={0.4} map={batteryTexture ?? undefined} />
+          </mesh>
+        </group>
       )}
       {type === 'coin' && (
-        <mesh position={[0, 0.875, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[12.13, 12.13, 1.75, 32]} />
-          <meshStandardMaterial color="#a0a0a0" metalness={0.8} roughness={0.2} />
-        </mesh>
+        <group position={[0, 0.875, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <mesh>
+            <cylinderGeometry args={[12.13, 12.13, 1.75, 64]} />
+            <meshStandardMaterial color="#b0b0b0" metalness={0.85} roughness={0.2} />
+          </mesh>
+          <mesh>
+            <cylinderGeometry args={[11.2, 11.2, 1.9, 64]} />
+            <meshStandardMaterial color="#d1d5db" metalness={0.9} roughness={0.25} />
+          </mesh>
+          <mesh>
+            <torusGeometry args={[12.13, 0.2, 12, 96]} />
+            <meshStandardMaterial color="#9ca3af" metalness={0.9} roughness={0.3} />
+          </mesh>
+        </group>
+      )}
+      {type === 'credit-card' && (
+        <group position={[0, 0.38, 0]}>
+          <mesh>
+            <boxGeometry args={[85.6, 0.76, 53.98]} />
+            <meshStandardMaterial color="#1d4ed8" roughness={0.4} metalness={0.2} map={cardTexture ?? undefined} />
+          </mesh>
+          <mesh position={[20, 0.45, 8]}>
+            <boxGeometry args={[16, 0.2, 12]} />
+            <meshStandardMaterial color="#fbbf24" metalness={0.7} roughness={0.3} />
+          </mesh>
+          <mesh position={[0, 0.42, -18]}>
+            <boxGeometry args={[80, 0.1, 6]} />
+            <meshStandardMaterial color="#0f172a" roughness={0.6} />
+          </mesh>
+        </group>
+      )}
+      {type === 'soda-can' && (
+        <group position={[0, 61, 0]}>
+          <mesh>
+            <cylinderGeometry args={[33.1, 33.1, 122, 64]} />
+            <meshStandardMaterial color="#e11d48" roughness={0.35} metalness={0.6} map={canTexture ?? undefined} />
+          </mesh>
+          <mesh position={[0, 60.5, 0]}>
+            <cylinderGeometry args={[33.8, 33.8, 2, 64]} />
+            <meshStandardMaterial color="#9ca3af" metalness={0.8} roughness={0.2} />
+          </mesh>
+          <mesh position={[0, -60.5, 0]}>
+            <cylinderGeometry args={[33.8, 33.8, 2, 64]} />
+            <meshStandardMaterial color="#9ca3af" metalness={0.8} roughness={0.2} />
+          </mesh>
+          <mesh position={[0, 61.5, 0]}>
+            <cylinderGeometry args={[30, 30, 1, 64]} />
+            <meshStandardMaterial color="#d1d5db" metalness={0.85} roughness={0.2} />
+          </mesh>
+          <mesh position={[6, 63, 0]} rotation={[0, 0, Math.PI / 2]}>
+            <torusGeometry args={[6, 1, 12, 24]} />
+            <meshStandardMaterial color="#9ca3af" metalness={0.8} roughness={0.3} />
+          </mesh>
+        </group>
+      )}
+      {type === 'baseball' && (
+        <group position={[0, 36.5, 0]}>
+          <mesh>
+            <sphereGeometry args={[36.5, 48, 48]} />
+            <meshStandardMaterial color="#f8fafc" roughness={0.65} map={ballTexture ?? undefined} />
+          </mesh>
+          <mesh rotation={[0, 0, Math.PI / 8]}>
+            <torusGeometry args={[28, 0.6, 8, 96]} />
+            <meshStandardMaterial color="#ef4444" roughness={0.4} />
+          </mesh>
+          <mesh rotation={[Math.PI / 2, 0, Math.PI / 8]}>
+            <torusGeometry args={[28, 0.6, 8, 96]} />
+            <meshStandardMaterial color="#ef4444" roughness={0.4} />
+          </mesh>
+        </group>
       )}
     </group>
   );
 }
 
 // Scene setup with lights and environment
-export default function ThreeCanvas({ 
-  width, length, depth, radius, wallThickness, color,
+function SceneContents({
+  width,
+  length,
+  depth,
+  radius,
+  wallThickness,
+  color,
   onExportRef,
-  scaleReference = 'none'
-}: ContainerProps & { 
-  onExportRef: (fn: () => void) => void,
-  scaleReference?: 'none' | 'banana' | 'aa-battery' | 'coin'
+  scaleReference,
+}: ContainerProps & {
+  onExportRef: (fn: () => void) => void;
+  scaleReference: 'none' | 'banana' | 'aa-battery' | 'coin' | 'credit-card' | 'soda-can' | 'baseball';
 }) {
-  
   const sceneRef = useRef<THREE.Group>(null);
+  const boundsRef = useRef<THREE.Group>(null);
+  const getScaleStartPosition = () => {
+    const offset = Math.max(1, Math.max(width, length) * 0.35);
+    return [width / 2 + offset, 0, length / 2 + offset] as [number, number, number];
+  };
+  const [scalePosition, setScalePosition] = useState<[number, number, number]>(() => getScaleStartPosition());
+  const [isDraggingScale, setIsDraggingScale] = useState(false);
+  const prevScaleRef = useRef(scaleReference);
+  const controlsRef = useRef<any>(null);
+  const { camera } = useThree();
+  const didInitialFit = useRef(false);
+  const animationRef = useRef<{
+    startTime: number;
+    duration: number;
+    startPos: THREE.Vector3;
+    startTarget: THREE.Vector3;
+    endPos: THREE.Vector3;
+    endTarget: THREE.Vector3;
+  } | null>(null);
+
+  const fitToBounds = (animate: boolean, padding = 1.2) => {
+    if (!boundsRef.current || !controlsRef.current) return;
+    boundsRef.current.updateWorldMatrix(true, true);
+    const box = new THREE.Box3().setFromObject(boundsRef.current);
+    if (box.isEmpty()) return;
+
+    const center = new THREE.Vector3();
+    const size = new THREE.Vector3();
+    box.getCenter(center);
+    box.getSize(size);
+
+    const maxSize = Math.max(size.x, size.y, size.z);
+    const fitHeight = maxSize / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)));
+    const fitWidth = fitHeight / camera.aspect;
+    const distance = Math.max(fitHeight, fitWidth) * padding;
+
+    const currentTarget = controlsRef.current.target.clone();
+    const direction = camera.position.clone().sub(currentTarget).normalize();
+    const endPos = center.clone().add(direction.multiplyScalar(distance));
+
+    if (!animate) {
+      camera.position.copy(endPos);
+      controlsRef.current.target.copy(center);
+      controlsRef.current.update();
+      animationRef.current = null;
+      return;
+    }
+
+    animationRef.current = {
+      startTime: performance.now(),
+      duration: 600,
+      startPos: camera.position.clone(),
+      startTarget: currentTarget,
+      endPos,
+      endTarget: center,
+    };
+  };
+
+  useFrame(() => {
+    if (!animationRef.current || !controlsRef.current) return;
+    const { startTime, duration, startPos, startTarget, endPos, endTarget } = animationRef.current;
+    const t = Math.min((performance.now() - startTime) / duration, 1);
+    const ease = t < 1 ? 1 - Math.pow(1 - t, 3) : 1;
+
+    camera.position.lerpVectors(startPos, endPos, ease);
+    controlsRef.current.target.lerpVectors(startTarget, endTarget, ease);
+    controlsRef.current.update();
+
+    if (t >= 1) {
+      animationRef.current = null;
+    }
+  });
 
   // Expose export function to parent
   useEffect(() => {
+    const prev = prevScaleRef.current;
+    prevScaleRef.current = scaleReference;
+    if (prev === "none" && scaleReference !== "none") {
+      setScalePosition(getScaleStartPosition());
+      requestAnimationFrame(() => fitToBounds(true, 1.2));
+    }
     if (onExportRef) {
       onExportRef(() => {
         if (!sceneRef.current) return;
         const exporter = new STLExporter();
-        // Filter out scale references from export
         const result = exporter.parse(sceneRef.current, { 
           binary: true,
-          // Custom filtering if supported by exporter or by manually hiding them
         });
         const blob = new Blob([result], { type: 'application/octet-stream' });
         const link = document.createElement('a');
@@ -208,13 +555,17 @@ export default function ThreeCanvas({
         link.click();
       });
     }
-  }, [onExportRef]);
+  }, [onExportRef, scaleReference]);
+
+  useLayoutEffect(() => {
+    if (didInitialFit.current) return;
+    didInitialFit.current = true;
+    requestAnimationFrame(() => fitToBounds(false, 1.4));
+  }, [width, length, depth, radius, wallThickness]);
 
   return (
-    <Canvas shadows camera={{ position: [200, 200, 200], fov: 45 }}>
+    <>
       <fog attach="fog" args={['#f0f0f0', 100, 1000]} />
-      
-      {/* Lights & Environment */}
       <Environment preset="studio" />
       <ambientLight intensity={0.5} />
       <directionalLight 
@@ -224,20 +575,27 @@ export default function ThreeCanvas({
         shadow-mapSize={[1024, 1024]} 
       />
 
-      <Stage environment={null} intensity={0.5} contactShadow={false} adjustCamera={true}>
-        <group ref={sceneRef}>
-          <ContainerMesh 
-            width={width} 
-            length={length} 
-            depth={depth} 
-            radius={radius} 
-            wallThickness={wallThickness}
-            color={color}
+      <Stage environment={null} intensity={0.5} contactShadow={false} adjustCamera={false}>
+        <group ref={boundsRef}>
+          <group ref={sceneRef}>
+            <ContainerMesh 
+              width={width} 
+              length={length} 
+              depth={depth} 
+              radius={radius} 
+              wallThickness={wallThickness}
+              color={color}
+            />
+          </group>
+          <ScaleReference
+            type={scaleReference}
+            position={scalePosition}
+            onPositionChange={setScalePosition}
+            onDragChange={setIsDraggingScale}
           />
         </group>
-        <ScaleReference type={scaleReference} />
       </Stage>
-      
+
       <Grid 
         renderOrder={-1} 
         position={[0, 0, 0]} 
@@ -248,8 +606,42 @@ export default function ThreeCanvas({
         sectionColor="#a0a0a0" 
         cellColor="#e0e0e0" 
       />
-      
-      <OrbitControls makeDefault minPolarAngle={0} maxPolarAngle={Math.PI / 2} />
+
+      <OrbitControls
+        ref={controlsRef}
+        makeDefault
+        minPolarAngle={0}
+        maxPolarAngle={Math.PI / 2}
+        enabled={!isDraggingScale}
+      />
+    </>
+  );
+}
+
+export default function ThreeCanvas({ 
+  width, length, depth, radius, wallThickness, color,
+  onExportRef,
+  scaleReference = 'none'
+}: ContainerProps & { 
+  onExportRef: (fn: () => void) => void,
+  scaleReference?: 'none' | 'banana' | 'aa-battery' | 'coin' | 'credit-card' | 'soda-can' | 'baseball'
+}) {
+  return (
+    <Canvas
+      className="canvas-fade-in"
+      shadows
+      camera={{ position: [200, 200, 200], fov: 45 }}
+    >
+      <SceneContents
+        width={width}
+        length={length}
+        depth={depth}
+        radius={radius}
+        wallThickness={wallThickness}
+        color={color}
+        onExportRef={onExportRef}
+        scaleReference={scaleReference}
+      />
     </Canvas>
   );
 }

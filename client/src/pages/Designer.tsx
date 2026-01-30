@@ -2,36 +2,51 @@ import { useState, useRef, Suspense } from "react";
 import { Loader2 } from "lucide-react";
 import ThreeCanvas from "@/components/ThreeCanvas";
 import { Sidebar } from "@/components/Sidebar";
-import { useDesigns, useCreateDesign, useDeleteDesign } from "@/hooks/use-designs";
+import { useSavedDesigns } from "@/hooks/use-saved-designs";
 import { useToast } from "@/hooks/use-toast";
 
 // Default start state
 const DEFAULT_DESIGN = {
   name: "My New Container",
-  width: 100,
-  length: 100,
-  depth: 50,
-  radius: 10,
-  wallThickness: 2,
+  width: 4,
+  length: 4,
+  depth: 2,
+  radius: 1,
+  wallThickness: 0.125,
   color: "#3b82f6"
 };
 
 export default function Designer() {
   // State for the container parameters
   const [design, setDesign] = useState(DEFAULT_DESIGN);
-  const [scaleReference, setScaleReference] = useState<'none' | 'banana' | 'aa-battery' | 'coin'>('none');
-  
+  const [scaleReference, setScaleReference] = useState<'none' | 'banana' | 'aa-battery' | 'coin' | 'credit-card' | 'soda-can' | 'baseball'>('none');
   // Ref to hold the export function from the Canvas component
   const exportRef = useRef<() => void>(() => {});
 
-  // API Hooks
-  const { data: savedDesigns, isLoading: isLoadingDesigns } = useDesigns();
-  const createMutation = useCreateDesign();
-  const deleteMutation = useDeleteDesign();
+  const { savedDesigns, saveDesign, deleteDesign, isSaving } = useSavedDesigns();
   const { toast } = useToast();
 
   const handleParamChange = (key: keyof typeof design, value: string | number) => {
-    setDesign(prev => ({ ...prev, [key]: value }));
+    const numeric = typeof value === "string" ? Number(value) : value;
+    if (!Number.isFinite(numeric)) {
+      setDesign(prev => ({ ...prev, [key]: value }));
+      return;
+    }
+    const rounded =
+      key === "wallThickness"
+        ? Math.max(1 / 128, Math.round(numeric * 128) / 128)
+        : key === "width" || key === "length" || key === "depth"
+          ? Math.round(numeric * 10) / 10
+          : Math.round(numeric * 100) / 100;
+    setDesign(prev => ({ ...prev, [key]: rounded }));
+  };
+
+  const handleApplyTemplate = (template: Partial<typeof design> & { name?: string }) => {
+    setDesign(prev => ({
+      ...prev,
+      ...template,
+      name: template.name ?? prev.name,
+    }));
   };
 
   const handleDownload = () => {
@@ -42,7 +57,8 @@ export default function Designer() {
   };
 
   const handleSave = () => {
-    createMutation.mutate(design);
+    saveDesign(design);
+    toast({ title: "Design saved", description: "Saved locally in this browser." });
   };
 
   const handleLoad = (saved: any) => {
@@ -60,7 +76,8 @@ export default function Designer() {
 
   const handleDelete = (id: number) => {
     if (confirm("Are you sure you want to delete this design?")) {
-      deleteMutation.mutate(id);
+      deleteDesign(id);
+      toast({ title: "Design deleted" });
     }
   };
 
@@ -72,12 +89,13 @@ export default function Designer() {
         onChange={handleParamChange}
         onDownload={handleDownload}
         onSave={handleSave}
-        isSaving={createMutation.isPending}
+        isSaving={isSaving}
         savedDesigns={savedDesigns}
         onLoadDesign={handleLoad}
         onDeleteDesign={handleDelete}
         scaleReference={scaleReference}
         onScaleReferenceChange={setScaleReference}
+        onApplyTemplate={handleApplyTemplate}
       />
 
       {/* Main 3D Viewport */}
